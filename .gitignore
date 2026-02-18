@@ -4,11 +4,14 @@ __pycache__/
 
 # C extensions
 *.so
-
+venv/
 # Distribution / packaging
 .Python
-env/
+venv311/
 build/
+database/
+models/
+data/
 develop-eggs/
 dist/
 downloads/
@@ -30,12 +33,10 @@ var/
 *.spec
 
 # Installer logs
-logs/
 pip-log.txt
 pip-delete-this-directory.txt
 
 # Unit test / coverage reports
-reports/
 htmlcov/
 .tox/
 .coverage
@@ -61,17 +62,9 @@ target/
 # DotEnv configuration
 .env
 
-# Environment variables
-.env
-
 # Database
 *.db
 *.rdb
-*.sqlite
-database/*.db
-database/*.sqlite
-!database/config.py
-!database/init_db_postgres.py
 
 # Pycharm
 .idea
@@ -88,13 +81,6 @@ database/*.sqlite
 # exclude data from source control by default
 /data/
 
-# Data files - Ne pas versionner les donnees volumineuses
-data/raw/*
-!data/raw/.gitkeep
-data/processed/*
-!data/processed/.gitkeep
-
-
 # Mac OS-specific storage files
 .DS_Store
 
@@ -104,20 +90,3 @@ data/processed/*
 
 # Mypy cache
 .mypy_cache/
-
-# MLflow
-mlruns/
-mlartifacts/
-
-# Models
-models/*.pkl
-models/*.h5
-models/*.joblib
-
-# Python
-venv/
-__pycache__/
-*.py[cod]
-*.pyo
-*.pyd
-.Python

@@ -1,416 +1,247 @@
-# RecoFilm - Système de Recommandation de Films MLOps
+# RecoFilm — Système de Recommandation de Films
 
-Projet MLOps de système de recommandation de films basé sur le dataset MovieLens 20M.
-
-[![CI Pipeline](https://github.com/DataScientest-Studio/sep25_cmlops_reco_films2/actions/workflows/ci.yaml/badge.svg)](https://github.com/DataScientest-Studio/sep25_cmlops_reco_films2/actions)
+Système de recommandation de films type « Netflix » développé dans le cadre de la formation DataScientest (module MLOps). L'application combine **filtrage collaboratif** (KNN, SVD) et **content-based** pour générer des recommandations personnalisées à partir d'un identifiant utilisateur.
 
 ---
 
 ## Table des matières
 
-- [Présentation](#-présentation)
-- [Architecture](#-architecture)
-- [Technologies](#-technologies-utilisées)
-- [Installation](#-installation)
-- [Utilisation](#-utilisation)
-- [Structure du projet](#-structure-du-projet)
-- [Monitoring](#-monitoring)
-- [CI/CD](#-cicd)
-- [Équipe](#-équipe)
+- [Vue d'ensemble](#vue-densemble)
+- [Architecture](#architecture)
+- [Ports et services](#ports-et-services)
+- [Prérequis](#prérequis)
+- [Installation et démarrage](#installation-et-démarrage)
+- [Fonctionnement](#fonctionnement)
+- [Variables d'environnement](#variables-denvironnement)
+- [Monitoring (Grafana & Evidently)](#monitoring-grafana--evidently)
+- [Structure du projet](#structure-du-projet)
 
 ---
 
-## Présentation
+## Vue d'ensemble
 
-RecoFilm est un système de recommandation de films complet implémentant les meilleures pratiques MLOps:
+RecoFilm permet à un utilisateur de saisir son identifiant (`user_id`) et d'obtenir une liste de films recommandés (Top-N). Le système s'appuie sur :
 
-- **API REST** FastAPI pour les prédictions en temps réel
-- **Monitoring** avec Prometheus & Grafana
-- **Détection de drift** automatique avec Evidently
-- **Réentraînement automatique** du modèle
-- **CI/CD** avec GitHub Actions
-- **Containerisation** Docker complète
-
-### Objectifs MLOps
-
-- Déploiement automatisé
-- Monitoring en temps réel
-- Détection et correction du data drift
-- Versioning des modèles avec MLflow
-- Tests automatisés
-- Documentation complète
+- **Données** : MovieLens 20M (ratings, movies, tags)
+- **Base de données** : PostgreSQL (Supabase)
+- **Modèles** : KNN (collaborative filtering) et SVD (matrix factorization)
+- **MLOps** : MLflow (suivi des expériences), Airflow (orchestration), Docker (conteneurisation)
+- **Monitoring** : Grafana (dashboards), Prometheus (métriques), Evidently (détection de data drift)
 
 ---
 
 ## Architecture
-```
-┌─────────────────┐
-│   Utilisateur   │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐      ┌──────────────┐
-│   API FastAPI   │◄────►│  PostgreSQL  │
-│   (Port 8000)   │      │  (Supabase)  │
-└────────┬────────┘      └──────────────┘
-         │
-         ├──────────────────┐
-         │                  │
-         ▼                  ▼
-┌─────────────────┐ ┌─────────────────┐
-│   Prometheus    │ │     MLflow      │
-│   (Port 9090)   │ │   (Port 5000)   │
-└────────┬────────┘ └─────────────────┘
-         │
-         ▼
-┌─────────────────┐
-│     Grafana     │
-│   (Port 3000)   │
-└─────────────────┘
-```
 
-### Workflow MLOps
 ```
-Données ──► Preprocessing ──► Training ──► Model Registry
-                                 │              │
-                                 ▼              ▼
-                            Evaluation ──► Deployment (API)
-                                               │
-                                               ▼
-                                          Monitoring
-                                               │
-                                               ▼
-                                      Drift Detection
-                                               │
-                                               ▼
-                                    Auto-Retraining ──┐
-                                               │      │
-                                               └──────┘
+┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
+│   Streamlit UI  │────▶│   KNN API        │────▶│   PostgreSQL    │
+│   (8501)        │     │   (8002)         │     │   (Supabase)    │
+└─────────────────┘     └──────────────────┘     └─────────────────┘
+         │                         │
+         │                         │
+         ▼                         ▼
+┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
+│   Predicter API  │     │   Trainer API    │     │   MLflow        │
+│   (8001)         │     │   (8000)         │     │   (5000)        │
+└─────────────────┘     └──────────────────┘     └─────────────────┘
+         │                         │
+         └────────────┬────────────┘
+                      │
+                      ▼
+              ┌──────────────────┐
+              │   Airflow        │
+              │   (8085)         │
+              └──────────────────┘
 ```
 
 ---
 
-## 🛠️ Technologies utilisées
+## Ports et services
 
-### Backend & API
-- **Python 3.13**
-- **FastAPI** - API REST
-- **PostgreSQL** (Supabase) - Base de données
-- **scikit-learn** - Modèle KNN
+| Service | Port hôte | Port conteneur | Description |
+|---------|-----------|----------------|-------------|
+| **MLflow** | 5000 | 5000 | Suivi des expériences ML, registry des modèles |
+| **Trainer API** | 8000 | 8000 | Entraînement SVD, insertion des données |
+| **Predicter API** | 8001 | 8000 | Prédictions SVD (recommandations) |
+| **KNN API** | 8002 | 8000 | Entraînement KNN, prédictions, authentification JWT |
+| **Streamlit UI** | 8501 | 8501 | Interface utilisateur de démonstration |
+| **Airflow** | 8085 | 8080 | Orchestration des pipelines (training, insert-data) |
+| **PostgreSQL** | — | 5432 | Base de données (interne au réseau Docker) |
 
-### MLOps
-- **MLflow** - Tracking & Model Registry
-- **Evidently** - Détection de data drift
-- **APScheduler** - Planification auto-retrain
+### URLs d'accès (localhost)
 
-### Monitoring
-- **Prometheus** - Collecte de métriques
-- **Grafana** - Visualisation
-
-### DevOps
-- **Docker & Docker Compose** - Containerisation
-- **GitHub Actions** - CI/CD
-- **pytest** - Tests automatisés
+| Service | URL |
+|---------|-----|
+| Interface RecoFilm | http://localhost:8501 |
+| MLflow | http://localhost:5000 |
+| Airflow | http://localhost:8085 |
+| Trainer API (Swagger) | http://localhost:8000/docs |
+| Predicter API (Swagger) | http://localhost:8001/docs |
+| KNN API (Swagger) | http://localhost:8002/docs |
 
 ---
 
-## Installation
+## Prérequis
 
-### Prérequis
+- **Docker** et **Docker Compose**
+- Fichier **`.env`** à la racine du projet (voir section [Variables d'environnement](#variables-denvironnement))
+- Compte **Kaggle** (pour le téléchargement des posters de films, optionnel)
 
-- Python 3.13+
-- Docker & Docker Compose
-- Git
+---
 
-### 1. Cloner le repository
+## Installation et démarrage
+
+### 1. Cloner le dépôt
+
 ```bash
-git clone https://github.com/DataScientest-Studio/sep25_cmlops_reco_films2.git
+git clone <url-du-repo>
 cd sep25_cmlops_reco_films2
 ```
 
-### 2. Configuration environnement
+### 2. Configurer les variables d'environnement
 
-Créer un fichier `.env` à la racine:
-```env
-DB_HOST=db.mmjschyvinnqscoeijhn.supabase.co
-DB_PORT=5432
-DB_NAME=postgres
-DB_USER=postgres
-DB_PASSWORD=votre_password
-```
+Créer un fichier `.env` à la racine du projet (voir section dédiée ci-dessous).
 
-### 3. Lancer avec Docker
+### 3. Lancer tous les services
+
 ```bash
-# Build et démarrage
-docker-compose up -d
-
-# Vérifier que tout tourne
-docker-compose ps
+docker compose up -d
 ```
 
-### 4. Installation locale (optionnel)
-```bash
-# Créer environnement virtuel
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# ou
-venv\Scripts\activate  # Windows
+### 4. Attendre le démarrage
 
-# Installer dépendances
-pip install -r requirements.txt
-```
+- **MLflow** : ~30 s  
+- **Trainer / Predicter / KNN API** : ~1 min  
+- **Streamlit** : ~30 s  
+- **Airflow** : ~2 min (initialisation de la base PostgreSQL)
+
+### 5. Accéder à l'application
+
+- **Interface utilisateur** : http://localhost:8501  
+- **Identifiants de démo** : `admin` / `RecoFilm!2025`
 
 ---
 
-## Utilisation
+## Fonctionnement
 
-### API FastAPI
+### Flux utilisateur (Streamlit)
 
-**Swagger UI:**
-```
-http://localhost:8000/docs
-```
+1. L'utilisateur se connecte avec `admin` / `RecoFilm!2025`
+2. L'API KNN authentifie et retourne un token JWT + `user_id`
+3. L'interface appelle `POST /predict` sur l'API KNN avec le token
+4. Les recommandations (Top-N films avec titres, genres, notes) sont affichées avec pagination
+5. Les posters sont chargés depuis Kaggle (dataset MovieLens 20M posters) si disponibles
 
-**Endpoints principaux:**
-```bash
-# Health check
-GET http://localhost:8000/health
+### Flux d'entraînement (Airflow)
 
-# Prédictions
-POST http://localhost:8000/predict
-{
-  "userId": 1,
-  "numRecommendations": 10
-}
+Le DAG `movie_training_pipeline` s'exécute **quotidiennement** (`@daily`) :
 
-# Entraînement
-POST http://localhost:8000/training
-```
+1. **insert_data** : insère les nouvelles données (ratings, tags, genome_scores) via l'API Trainer
+2. **trigger_training** : entraîne le modèle SVD via l'API Trainer
+3. **trigger_training_knn** : entraîne le modèle KNN via l'API KNN (authentification JWT)
 
-**Exemple avec curl:**
-```bash
-# Test predict
-curl -X POST "http://localhost:8000/predict" \
-  -H "Content-Type: application/json" \
-  -d '{"userId": 1, "numRecommendations": 10}'
-```
+Les tâches SVD et KNN s'exécutent en **parallèle** après l'insertion des données.
 
-### Monitoring
+### APIs principales
 
-**Grafana:**
-```
-http://localhost:3000
-Login: admin / admin
-```
+| API | Endpoint | Méthode | Description |
+|-----|----------|---------|-------------|
+| Trainer | `/training` | POST | Entraîne le modèle SVD |
+| Trainer | `/insert-data` | POST | Insère les données dans PostgreSQL |
+| Trainer | `/health` | GET | Health check |
+| Predicter | `/predict` | POST | Recommandations SVD |
+| Predicter | `/reload-model` | POST | Recharge le modèle depuis MLflow |
+| KNN | `/token` | POST | Authentification (username/password → JWT) |
+| KNN | `/predict` | POST | Recommandations KNN (Bearer token requis) |
+| KNN | `/training` | POST | Entraîne le modèle KNN (Bearer token requis) |
 
-**Dashboards disponibles:**
-- Nombre de requêtes actives
-- Total des requêtes HTTP
-- Erreurs HTTP (4xx, 5xx)
-- Temps de réponse moyen
+---
 
-**Prometheus:**
-```
-http://localhost:9090
-```
+## Variables d'environnement
 
-**MLflow:**
-```
-http://localhost:5000
+Créer un fichier `.env` à la racine du projet :
+
+```env
+# MLflow
+MLFLOW_TRACKING_URI=http://mlflow:5000
+
+# PostgreSQL (Supabase)
+DATABASE_URL=postgresql://user:password@host:5432/postgres
+DB_HOST=votre-host.supabase.com
+DB_NAME=postgres
+DB_USER=votre-user
+DB_PASSWORD=votre-password
+DB_PORT=5432
 ```
 
-### Détection de Drift
+Pour **Airflow** (fichier `airflow/.env`) :
 
-**Lancer la détection manuellement:**
-```bash
-python src/monitoring/drift_detection.py
+```env
+API_KNN_TOKEN=votre-token-pour-api-knn
 ```
 
-**Rapports générés dans:** `reports/drift/`
+Les services `trainer`, `predicter`, `knn_api` et `mlflow` utilisent le `.env` racine via `env_file: .env` dans le `docker-compose.yml`.
 
-**Ouvrir les rapports HTML dans le navigateur**
+---
 
-### Réentraînement Automatique
+## Monitoring (Grafana & Evidently)
 
-**Lancer le réentraînement (si drift détecté):**
-```bash
-python src/monitoring/auto_retrain.py
-```
+Le projet intègre une stack de monitoring pour surveiller les performances des APIs et détecter la dérive des données.
 
-**Planification automatique (tous les jours à 2h):**
-```bash
-python src/monitoring/schedule_retrain.py
-```
+### Grafana + Prometheus
 
-**Logs de décision:** `logs/retrain/`
+- **Prometheus** : collecte les métriques exposées par l'API KNN via `prometheus-fastapi-instrumentator` (endpoint `/metrics`).
+- **Grafana** : dashboard avec 4 panels principaux :
+  1. **Temps de réponse** — durée des requêtes HTTP par endpoint
+  2. **Erreurs HTTP** — nombre d'erreurs 4xx/5xx par endpoint
+  3. **Requêtes par seconde** — taux de requêtes par endpoint et statut
+  4. **Requêtes actives** — nombre de requêtes en cours de traitement
+
+L'API KNN expose automatiquement les métriques Prometheus (latence, erreurs, throughput).
+
+### Evidently (Data Drift)
+
+- **Détection de drift** : scripts dans `knn_api/monitoring/` :
+  - `drift_detection.py` — compare les données de référence (CSV) avec les données courantes (Supabase) via `DataDriftPreset` et `DataQualityPreset`
+  - `auto_retrain.py` — déclenche un retrain automatique en cas de drift détecté
+- **Rapports** : génération de rapports HTML pour visualiser la dérive des données (Target drift, Data drift).
+- **Stratégie de maintenance** : en cas de drift au-delà du seuil, un retrain peut être déclenché (règle ou cron).
 
 ---
 
 ## Structure du projet
+
 ```
 sep25_cmlops_reco_films2/
-│
-├── .github/
-│   └── workflows/          # CI/CD pipelines
-│       ├── ci.yaml         # Tests + Build
-│       └── release.yaml    # Déploiement
-│
-├── data/
-│   ├── raw/                # Données brutes MovieLens
-│   └── processed/          # Matrices preprocessées
-│
-├── database/
-│   ├── config.py           # Configuration PostgreSQL
-│   └── init_db_postgres.py # Initialisation DB
-│
-├── grafana/
-│   └── provisioning/       # Config Grafana (persistence)
-│       ├── datasources/    # Prometheus datasource
-│       └── dashboards/     # Dashboards JSON
-│
-├── logs/
-│   └── retrain/            # Logs réentraînement auto
-│
-├── models/                 # Modèles ML sauvegardés
-│   ├── model.pkl
-│   └── movie_ids.pkl
-│
-├── reports/
-│   └── drift/              # Rapports Evidently HTML
-│
-├── src/
-│   ├── api/
-│   │   └── main.py         # API FastAPI
-│   ├── data/
-│   │   └── preprocess.py   # Preprocessing données
-│   ├── models/
-│   │   ├── train_model.py  # Script entraînement
-│   │   └── predict_model.py # Script prédiction
-│   └── monitoring/
-│       ├── drift_detection.py    # Détection drift
-│       ├── auto_retrain.py       # Réentraînement auto
-│       └── schedule_retrain.py   # Planification
-│
-├── tests/                  # Tests unitaires
-│
-├── docker-compose.yml      # Orchestration services
-├── Dockerfile              # Image API
-├── Dockerfile.mlflow       # Image MLflow
-├── prometheus.yml          # Config Prometheus
-├── requirements.txt        # Dépendances Python
-└── README.md
-```
-
----
-
-## Monitoring
-
-### Métriques collectées
-
-**API Metrics:**
-- Nombre total de requêtes
-- Requêtes par seconde
-- Temps de réponse
-- Taux d'erreur (4xx, 5xx)
-- Requêtes actives
-
-**Data Drift Metrics:**
-- Score de drift par feature
-- Distribution des données
-- Qualité des données
-
-### Dashboards Grafana
-
-**4 panels principaux:**
-1. **Requêtes actives** - Surveillance en temps réel
-2. **Total requêtes HTTP** - Volume cumulé
-3. **Erreurs HTTP** - Détection anomalies
-4. **Temps de réponse** - Performance API
-
----
-
-## Tests
-
-### Tests unitaires
-```bash
-# Lancer tous les tests
-pytest
-
-# Tests avec coverage
-pytest --cov=src
-
-# Tests d'un module spécifique
-pytest tests/test_api.py
-```
-
-### Tests d'intégration
-```bash
-# Test API
-curl http://localhost:8000/health
-
-# Test prédiction
-curl -X POST http://localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{"userId": 1, "numRecommendations": 10}'
-```
-
----
-
-## CI/CD
-
-### Continuous Integration (CI)
-
-**Déclenché sur:** Chaque push
-
-**Pipeline:**
-1. Linter (code quality)
-2. Tests unitaires
-3. Build images Docker
-
-**Fichier:** `.github/workflows/ci.yaml`
-
-### Continuous Deployment (CD)
-
-**Déclenché sur:** Releases/Tags
-
-**Pipeline:**
-1. Linter
-2. Tests
-3. Build images
-4. Push sur DockerHub (si configuré)
-
-**Fichier:** `.github/workflows/release.yaml`
-
-### Créer une release
-```bash
-# Via Git
-git tag v1.0.0
-git push origin v1.0.0
-
-# Ou via GitHub UI
-# Releases → Create new release
+├── airflow/                 # DAGs Airflow
+│   ├── dags/
+│   │   └── movie_training_pipeline.py
+│   ├── airflow.cfg
+│   └── .env
+├── mlflow/                  # Service MLflow
+├── trainer/                 # API d'entraînement SVD + insert-data
+├── predicter/               # API de prédiction SVD
+├── knn_api/                 # API KNN (training + predict + auth)
+│   └── monitoring/          # Evidently (drift_detection, auto_retrain)
+├── streamlit-ui/             # Interface Streamlit
+│   ├── app.py
+│   ├── demo.py
+│   └── assets/
+├── shared/                  # Code partagé (ex: svd_wrapper)
+├── models/                  # Modèles entraînés (volumes Docker)
+├── mlflow_data/             # Données MLflow (SQLite)
+├── docker-compose.yml
+└── .env
 ```
 
 ---
 
 ## Équipe
 
-**Formation:** DataScientest - MLOps Engineer
-
-**Projet:** RecoFilm - Système de recommandation MLOps
-
-**Mentor:** Nicolas
+Jimmy Seyer / Yacine Madi Said / Jingzi Zhao / Monitoring : Nicolas
 
 ---
 
-## 🔗 Liens utiles
+## Licence
 
-- [Documentation FastAPI](https://fastapi.tiangolo.com/)
-- [MLflow Documentation](https://mlflow.org/docs/latest/index.html)
-- [Evidently Documentation](https://docs.evidentlyai.com/)
-- [Prometheus Documentation](https://prometheus.io/docs/)
-- [Grafana Documentation](https://grafana.com/docs/)
-
----
-
-**Développé dans le cadre de la formation MLOps DataScientest**
+Voir le fichier `LICENSE` du projet.
